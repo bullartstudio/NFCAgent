@@ -26,7 +26,23 @@ import {
   Loader2,
   Tag
 } from 'lucide-react';
+
 import { QRCodeGenerator } from './QRCodeGenerator';
+
+function generateVCard(profile: { name: string; title: string; company: string; email: string; phone: string; description: string; }) {
+  // Prosty generator vCard 3.0
+  return [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `FN:${profile.name}`,
+    `ORG:${profile.company}`,
+    `TITLE:${profile.title}`,
+    `TEL;TYPE=work,voice:${profile.phone}`,
+    `EMAIL;TYPE=work:${profile.email}`,
+    `NOTE:${profile.description}`,
+    'END:VCARD'
+  ].join('\r\n');
+}
 
 export function ProfileBuilder() {
   const { toast } = useToast();
@@ -141,6 +157,21 @@ export function ProfileBuilder() {
   };
 
   if (previewMode) {
+    const handleDownloadVCard = () => {
+      const vcard = generateVCard(profile);
+      const blob = new Blob([vcard], { type: 'text/vcard' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${profile.name || 'wizytowka'}.vcf`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 100);
+    };
+
     return (
       <div className="space-y-6">
         <div className="flex items-center justify-between">
@@ -148,6 +179,9 @@ export function ProfileBuilder() {
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setPreviewMode(false)} data-testid="button-edit-mode">
               Edytuj
+            </Button>
+            <Button variant="outline" onClick={handleDownloadVCard} data-testid="button-download-vcard">
+              Pobierz vCard
             </Button>
             {(existingProfile as any)?.profileUrl ? (
               <QRCodeGenerator profileUrl={(existingProfile as any).profileUrl} />
@@ -167,7 +201,6 @@ export function ProfileBuilder() {
                   {profile.name ? profile.name.split(' ').map(n => n[0]).join('') : 'NA'}
                 </AvatarFallback>
               </Avatar>
-              
               <div>
                 <h1 className="text-3xl font-serif font-bold" data-testid="preview-name">
                   {profile.name}
@@ -179,7 +212,6 @@ export function ProfileBuilder() {
                   {profile.company}
                 </p>
               </div>
-
               <div className="flex flex-wrap justify-center gap-4">
                 <Button variant="outline" size="sm" data-testid="button-preview-call">
                   <Phone className="mr-2 h-4 w-4" />
@@ -194,13 +226,11 @@ export function ProfileBuilder() {
                   Strona www
                 </Button>
               </div>
-
               <div className="text-left">
                 <h3 className="font-semibold mb-2">O mnie</h3>
                 <p className="text-muted-foreground leading-relaxed" data-testid="preview-bio">
                   {profile.description}
                 </p>
-                
                 {profile.specialties.length > 0 && (
                   <div>
                     <h3 className="font-semibold mb-2">Specjalizacje</h3>
@@ -212,7 +242,6 @@ export function ProfileBuilder() {
                   </div>
                 )}
               </div>
-
               <Card className="bg-muted/30">
                 <CardContent className="p-4">
                   <h3 className="font-semibold mb-4 text-center">Skontaktuj się ze mną</h3>
