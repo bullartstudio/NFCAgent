@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,6 +7,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useToast } from '@/hooks/use-toast';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { apiRequest } from '@/lib/queryClient';
 import { 
   User, 
   Mail, 
@@ -19,34 +22,117 @@ import {
   QrCode,
   Video,
   FileText,
-  Link as LinkIcon
+  Link as LinkIcon,
+  Loader2,
+  Tag
 } from 'lucide-react';
 import { QRCodeGenerator } from './QRCodeGenerator';
 
 export function ProfileBuilder() {
-  // TODO: Replace with actual form state management
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  
   const [profile, setProfile] = useState({
-    firstName: 'Jan',
-    lastName: 'Kowalski',
-    title: 'Agent Ubezpieczeniowy',
-    company: 'Allianz Polska',
-    email: 'jan.kowalski@allianz.pl',
-    phone: '+48 123 456 789',
-    bio: 'Doświadczony agent ubezpieczeniowy z 10-letnim stażem. Specjalizuję się w ubezpieczeniach biznesowych i osobistych.',
-    website: 'https://jankowalski-agent.pl',
-    avatar: ''
+    name: '',
+    title: '',
+    company: '',
+    email: '',
+    phone: '',
+    description: '',
+    specialties: [] as string[]
+  });
+  
+  const [newSpecialty, setNewSpecialty] = useState('');
+  
+  // Fetch existing profile
+  const { data: existingProfile, isLoading: isLoadingProfile } = useQuery({
+    queryKey: ['/api/agent-profile'],
+    enabled: true,
+    retry: false
+  });
+  
+  // Update form when existing profile is loaded
+  useEffect(() => {
+    if (existingProfile && typeof existingProfile === 'object') {
+      const profileData = existingProfile as any;
+      setProfile({
+        name: profileData.name || '',
+        title: profileData.title || '',
+        company: profileData.company || '',
+        email: profileData.email || '',
+        phone: profileData.phone || '',
+        description: profileData.description || '',
+        specialties: profileData.specialties || []
+      });
+    }
+  }, [existingProfile]);
+  
+  // Save profile mutation
+  const saveProfileMutation = useMutation({
+    mutationFn: async (profileData: any) => {
+      const response = await fetch('/api/agent-profile', {
+        method: 'POST',
+        body: JSON.stringify(profileData),
+        headers: { 'Content-Type': 'application/json' }
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'Failed to save profile');
+      }
+      
+      return response.json();
+    },
+    onSuccess: () => {
+      toast({
+        title: "Profil zapisany",
+        description: "Twój profil został pomyślnie zapisany."
+      });
+      queryClient.invalidateQueries({ queryKey: ['/api/agent-profile'] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Błąd",
+        description: error.message || "Nie udało się zapisać profilu.",
+        variant: "destructive"
+      });
+    }
   });
 
   const [previewMode, setPreviewMode] = useState(false);
 
   const handleInputChange = (field: string, value: string) => {
     setProfile(prev => ({ ...prev, [field]: value }));
-    console.log(`Updated ${field}:`, value);
+  };
+  
+  const addSpecialty = () => {
+    if (newSpecialty.trim() && !profile.specialties.includes(newSpecialty.trim())) {
+      setProfile(prev => ({
+        ...prev,
+        specialties: [...prev.specialties, newSpecialty.trim()]
+      }));
+      setNewSpecialty('');
+    }
+  };
+  
+  const removeSpecialty = (specialty: string) => {
+    setProfile(prev => ({
+      ...prev,
+      specialties: prev.specialties.filter(s => s !== specialty)
+    }));
   };
 
   const handleSave = () => {
-    console.log('Saving profile:', profile);
-    // TODO: Implement actual save functionality
+    if (!profile.name || !profile.title || !profile.company || !profile.phone || !profile.email) {
+      toast({
+        title: "Błąd walidacji",
+        description: "Wszystkie podstawowe pola są wymagane.",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    saveProfileMutation.mutate(profile);
   };
 
   const handleAvatarUpload = () => {
@@ -63,7 +149,11 @@ export function ProfileBuilder() {
             <Button variant="outline" onClick={() => setPreviewMode(false)} data-testid="button-edit-mode">
               Edytuj
             </Button>
-            <QRCodeGenerator profileUrl={`https://agentlink.pl/p/${profile.firstName.toLowerCase()}-${profile.lastName.toLowerCase()}`} />
+            {(existingProfile as any)?.profileUrl ? (
+              <QRCodeGenerator profileUrl={(existingProfile as any).profileUrl} />
+            ) : (
+              <QRCodeGenerator profileUrl={`https://agentlink.pl/p/${profile.name.toLowerCase().replace(/\s+/g, '-')}`} />
+            )}
           </div>
         </div>
 
@@ -72,15 +162,15 @@ export function ProfileBuilder() {
           <CardContent className="p-8">
             <div className="text-center space-y-6">
               <Avatar className="w-32 h-32 mx-auto">
-                <AvatarImage src={profile.avatar} />
+                <AvatarImage src="" />
                 <AvatarFallback className="text-2xl">
-                  {profile.firstName[0]}{profile.lastName[0]}
+                  {profile.name ? profile.name.split(' ').map(n => n[0]).join('') : 'NA'}
                 </AvatarFallback>
               </Avatar>
               
               <div>
                 <h1 className="text-3xl font-serif font-bold" data-testid="preview-name">
-                  {profile.firstName} {profile.lastName}
+                  {profile.name}
                 </h1>
                 <p className="text-xl text-muted-foreground mt-2" data-testid="preview-title">
                   {profile.title}
@@ -108,8 +198,19 @@ export function ProfileBuilder() {
               <div className="text-left">
                 <h3 className="font-semibold mb-2">O mnie</h3>
                 <p className="text-muted-foreground leading-relaxed" data-testid="preview-bio">
-                  {profile.bio}
+                  {profile.description}
                 </p>
+                
+                {profile.specialties.length > 0 && (
+                  <div>
+                    <h3 className="font-semibold mb-2">Specjalizacje</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {profile.specialties.map((specialty, index) => (
+                        <Badge key={index} variant="secondary">{specialty}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <Card className="bg-muted/30">
@@ -147,9 +248,17 @@ export function ProfileBuilder() {
             <Eye className="mr-2 h-4 w-4" />
             Podgląd
           </Button>
-          <Button onClick={handleSave} data-testid="button-save">
-            <Save className="mr-2 h-4 w-4" />
-            Zapisz
+          <Button 
+            onClick={handleSave} 
+            disabled={saveProfileMutation.isPending || isLoadingProfile}
+            data-testid="button-save"
+          >
+            {saveProfileMutation.isPending ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="mr-2 h-4 w-4" />
+            )}
+            {saveProfileMutation.isPending ? 'Zapisywanie...' : 'Zapisz'}
           </Button>
         </div>
       </div>
@@ -174,9 +283,9 @@ export function ProfileBuilder() {
               {/* Avatar Upload */}
               <div className="flex items-center gap-6">
                 <Avatar className="w-24 h-24">
-                  <AvatarImage src={profile.avatar} />
+                  <AvatarImage src="" />
                   <AvatarFallback className="text-lg">
-                    {profile.firstName[0]}{profile.lastName[0]}
+                    {profile.name ? profile.name.split(' ').map(n => n[0]).join('') : 'NA'}
                   </AvatarFallback>
                 </Avatar>
                 <div>
@@ -190,25 +299,15 @@ export function ProfileBuilder() {
                 </div>
               </div>
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="firstName">Imię</Label>
-                  <Input
-                    id="firstName"
-                    value={profile.firstName}
-                    onChange={(e) => handleInputChange('firstName', e.target.value)}
-                    data-testid="input-first-name"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="lastName">Nazwisko</Label>
-                  <Input
-                    id="lastName"
-                    value={profile.lastName}
-                    onChange={(e) => handleInputChange('lastName', e.target.value)}
-                    data-testid="input-last-name"
-                  />
-                </div>
+              <div className="space-y-2">
+                <Label htmlFor="name">Imię i nazwisko</Label>
+                <Input
+                  id="name"
+                  value={profile.name}
+                  onChange={(e) => handleInputChange('name', e.target.value)}
+                  placeholder="np. Jan Kowalski"
+                  data-testid="input-name"
+                />
               </div>
 
               <div className="space-y-2">
@@ -234,15 +333,47 @@ export function ProfileBuilder() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="bio">Opis</Label>
+                <Label htmlFor="description">Opis</Label>
                 <Textarea
-                  id="bio"
-                  value={profile.bio}
-                  onChange={(e) => handleInputChange('bio', e.target.value)}
+                  id="description"
+                  value={profile.description}
+                  onChange={(e) => handleInputChange('description', e.target.value)}
                   placeholder="Opowiedz o sobie i swoim doświadczeniu..."
                   rows={4}
-                  data-testid="textarea-bio"
+                  data-testid="textarea-description"
                 />
+              </div>
+              
+              <div className="space-y-2">
+                <Label htmlFor="specialties">Specjalizacje</Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="specialty-input"
+                    value={newSpecialty}
+                    onChange={(e) => setNewSpecialty(e.target.value)}
+                    placeholder="np. Ubezpieczenia na życie"
+                    onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), addSpecialty())}
+                    data-testid="input-specialty"
+                  />
+                  <Button type="button" onClick={addSpecialty} variant="outline">
+                    <Tag className="w-4 h-4 mr-2" />
+                    Dodaj
+                  </Button>
+                </div>
+                {profile.specialties.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {profile.specialties.map((specialty, index) => (
+                      <Badge 
+                        key={index} 
+                        variant="secondary" 
+                        className="cursor-pointer hover:bg-destructive hover:text-destructive-foreground"
+                        onClick={() => removeSpecialty(specialty)}
+                      >
+                        {specialty} ×
+                      </Badge>
+                    ))}
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -279,16 +410,6 @@ export function ProfileBuilder() {
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="website">Strona internetowa</Label>
-                <Input
-                  id="website"
-                  value={profile.website}
-                  onChange={(e) => handleInputChange('website', e.target.value)}
-                  placeholder="https://"
-                  data-testid="input-website"
-                />
-              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -347,7 +468,7 @@ export function ProfileBuilder() {
                   Twój profil będzie dostępny pod tym adresem:
                 </p>
                 <div className="bg-background p-3 rounded border font-mono text-sm" data-testid="profile-url">
-                  https://agentlink.pl/p/{profile.firstName.toLowerCase()}-{profile.lastName.toLowerCase()}
+                  {(existingProfile as any)?.profileUrl || `https://agentlink.pl/p/${profile.name.toLowerCase().replace(/\s+/g, '-')}`}
                 </div>
               </div>
 

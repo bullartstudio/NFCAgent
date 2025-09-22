@@ -1,10 +1,28 @@
 import express, { type Request, Response, NextFunction } from "express";
+import session from "express-session";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 
 const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
+
+// Simple session setup for development
+app.use(session({
+  secret: process.env.SESSION_SECRET || 'dev-secret-key',
+  resave: false,
+  saveUninitialized: false,
+  cookie: { secure: false, maxAge: 24 * 60 * 60 * 1000 } // 24 hours
+}));
+
+// For development, automatically create a session with a demo user
+app.use((req, res, next) => {
+  if (!(req.session as any).userId && req.path.startsWith('/api') && !req.path.startsWith('/api/public')) {
+    // Create a demo user session for development
+    (req.session as any).userId = 'demo-user-id';
+  }
+  next();
+});
 
 app.use((req, res, next) => {
   const start = Date.now();
